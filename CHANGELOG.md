@@ -2,7 +2,13 @@
 
 All notable changes to this project will be documented in this file. Take a look at [the migration guide](docs/Migration%20Guide.md) to upgrade between two major versions.
 
-<!-- ## [Unreleased] -->
+## [Unreleased]
+
+### Fixed
+
+#### Navigator
+
+* Fixed swipes between EPUB resources being undone when a layout pass happened during the gesture, for example when a neighboring resource finished loading. The page snapped back and the swipe had to be repeated.
 
 ## [3.11.1] - 2026-10-16
 

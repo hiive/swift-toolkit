@@ -152,9 +152,18 @@ final class PaginationView: UIView, Loggable {
             view.frame = CGRect(origin: CGPoint(x: xOffsetForIndex(index), y: 0), size: size)
         }
 
-        if !isAnimatingContentOffset {
+        // A layout pass may happen while the user is swiping, for example when a
+        // neighboring page finishes loading. Resetting the offset then would undo
+        // the swipe, so we leave it to the scroll view until it comes to rest.
+        if !isAnimatingContentOffset, !isUserScrolling {
             scrollView.contentOffset.x = xOffsetForIndex(currentIndex)
         }
+    }
+
+    /// Whether the scroll view is moving under the user's finger, or
+    /// decelerating after it was lifted.
+    private var isUserScrolling: Bool {
+        scrollView.isDragging || scrollView.isDecelerating
     }
 
     override func willMove(toSuperview newSuperview: UIView?) {

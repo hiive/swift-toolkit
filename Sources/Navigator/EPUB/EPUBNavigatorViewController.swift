@@ -693,6 +693,27 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         return (locator, viewport)
     }
 
+    /// A double spread reports the location of its leading resource. When
+    /// the current location is already in the other resource of the visible
+    /// spread, for example after the spread setting changed on a device
+    /// rotation, we keep it instead. Otherwise, going back to single spreads
+    /// would move the reader one page backward.
+    private func preservingCurrentResource(in locator: Locator?) -> Locator? {
+        guard
+            let locator = locator,
+            let current = currentLocation,
+            let spread = (paginationView?.currentView as? EPUBSpreadView)?.spread,
+            let currentIndex = readingOrder.firstIndexWithHREF(current.href),
+            let newIndex = readingOrder.firstIndexWithHREF(locator.href),
+            currentIndex != newIndex,
+            spread.contains(index: currentIndex),
+            spread.contains(index: newIndex)
+        else {
+            return locator
+        }
+        return current
+    }
+
     public func firstVisibleElementLocator() async -> Locator? {
         guard let spreadView = paginationView?.currentView as? EPUBSpreadView else {
             return nil
@@ -713,7 +734,9 @@ open class EPUBNavigatorViewController: InputObservableViewController,
             return
         }
 
-        (currentLocation, viewport) = await computeCurrentLocationAndViewport()
+        let (location, newViewport) = await computeCurrentLocationAndViewport()
+        currentLocation = preservingCurrentResource(in: location)
+        viewport = newViewport
 
         if
             let delegate = delegate,

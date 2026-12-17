@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file. Take a look
 #### Navigator
 
 * Fixed swipes between EPUB resources being undone when a layout pass happened during the gesture, for example when a neighboring resource finished loading. The page snapped back and the swipe had to be repeated.
+* Fixed the current location moving to the leading resource of a double spread when the EPUB navigator switched from single to double spreads (e.g. on a device rotation) while the trailing resource was the current one. Switching back to single spreads then showed the previous page.
 
 ## [3.11.1] - 2026-10-16
 

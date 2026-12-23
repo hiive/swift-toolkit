@@ -653,7 +653,24 @@ open class EPUBNavigatorViewController: InputObservableViewController,
     // MARK: - Navigator
 
     private var isPaginationViewScrollingEnabled: Bool {
-        !(config.disablePageTurnsWhileScrolling && settings.scroll)
+        !(config.disablePageTurnsWhileScrolling && settings.scroll) && (settings.scroll || userSwipesTurnPages)
+    }
+
+    /// Whether a swipe across paginated pages turns them. Off, the pages turn only when asked
+    /// (`goForward`, `goLeft`…), as an app that turns them with its own animation needs; scrolled
+    /// text scrolls either way.
+    public var userSwipesTurnPages: Bool = true {
+        didSet {
+            guard userSwipesTurnPages != oldValue else { return }
+            paginationView?.isScrollEnabled = isPaginationViewScrollingEnabled
+            for case let spreadView as EPUBSpreadView in paginationView?.loadedViews.values.map({ $0 }) ?? [] {
+                applyUserSwipes(to: spreadView)
+            }
+        }
+    }
+
+    private func applyUserSwipes(to spreadView: EPUBSpreadView) {
+        spreadView.scrollView.isScrollEnabled = settings.scroll || userSwipesTurnPages
     }
 
     public var presentation: VisualNavigatorPresentation {
@@ -1283,6 +1300,7 @@ extension EPUBNavigatorViewController: PaginationViewDelegate {
             animatedLoad: false
         )
         spreadView.delegate = self
+        applyUserSwipes(to: spreadView)
 
         let userContentController = spreadView.webView.configuration.userContentController
         delegate?.navigator(self, setupUserScripts: userContentController)

@@ -431,6 +431,61 @@ final class PaginationView: UIView, Loggable {
         ), animated: animated)
     }
 
+    /// Shows the loaded view at `index` to `body`, after moving it to `location`, without making it the
+    /// current view: the pagination view is scrolled to it under a snapshot of itself, and scrolled
+    /// back afterwards; the snapshot is removed after `whenBack`, called with the current view.
+    /// Returns nil if there is no such view, or if the views changed meanwhile.
+    func peekView<T>(
+        at index: Int,
+        location: PageLocation,
+        _ body: (UIView & PageView) async -> T?,
+        whenBack: (UIView & PageView) async -> Void
+    ) async -> T? {
+        guard
+            0 ..< pageCount ~= index,
+            index != currentIndex,
+            !isAnimatingContentOffset,
+            !isUserScrolling,
+            let view = loadedViews[index]
+        else {
+            return nil
+        }
+
+        let shownIndex = currentIndex
+        await view.go(to: location, animated: false)
+
+        guard
+            currentIndex == shownIndex,
+            loadedViews[index] === view,
+            !isAnimatingContentOffset,
+            !isUserScrolling
+        else {
+            return nil
+        }
+
+        let cover = snapshotView(afterScreenUpdates: false)
+        if let cover {
+            cover.frame = bounds
+            addSubview(cover)
+        }
+        isAnimatingContentOffset = true
+        layoutIfNeeded()
+        scrollView.contentOffset.x = xOffsetForIndex(index)
+
+        var result = await body(view)
+
+        if currentIndex != shownIndex || loadedViews[index] !== view {
+            result = nil
+        }
+        scrollView.contentOffset.x = xOffsetForIndex(currentIndex)
+        if let currentView {
+            await whenBack(currentView)
+        }
+        isAnimatingContentOffset = false
+        cover?.removeFromSuperview()
+        return result
+    }
+
     private func animate(duration: TimeInterval, animations: @escaping () -> Void) async {
         if duration > 0 {
             await withCheckedContinuation { continuation in

@@ -511,6 +511,8 @@ open class EPUBNavigatorViewController: InputObservableViewController,
 
     /// Goes to the next or previous page in the given scroll direction.
     private func go(to direction: EPUBSpreadView.Direction, options: NavigatorGoOptions) async -> Bool {
+        await pagesBackInPlace()
+
         guard
             let paginationView = paginationView,
             on(.move(direction))
@@ -673,6 +675,191 @@ open class EPUBNavigatorViewController: InputObservableViewController,
         spreadView.scrollView.isScrollEnabled = settings.scroll || userSwipesTurnPages
     }
 
+    // MARK: - Page snapshots
+
+    /// The pages a snapshot is taken of.
+    public enum PageSnapshotTarget {
+        /// The visible pages.
+        case visible
+        /// The pages that `goLeft()` would show.
+        case left
+        /// The pages that `goRight()` would show.
+        case right
+    }
+
+    /// The result of taking a snapshot of pages.
+    public enum PageSnapshot {
+        /// A picture of the pages, of the size of the navigator's view.
+        case pages(UIImage)
+        /// There are no pages on this side: the publication starts or ends here.
+        case none
+        /// The pages can't be drawn now: they are loading or moving, the navigator is not on
+        /// screen, or the publication is scrolled.
+        case unavailable
+    }
+
+    /// Takes a picture of the visible pages of a paginated publication, or of the pages a turn to
+    /// the left or to the right would show, without turning to them: the current location does
+    /// not change and the delegate is not notified.
+    ///
+    /// An app can use these pictures to draw its own page turn animation, then turn the pages
+    /// underneath with `goLeft()` or `goRight()`.
+    ///
+    /// Pages beside the visible ones are scrolled to under a snapshot of the visible ones, then
+    /// scrolled back. Navigation requests and scripts received meanwhile wait for the pages to
+    /// be back in place.
+    public func snapshot(of target: PageSnapshotTarget) async -> PageSnapshot {
+        await pagesBackInPlace()
+
+        guard
+            !settings.scroll,
+            state == .idle,
+            view.window != nil,
+            let paginationView = paginationView,
+            let spreadView = paginationView.currentView as? EPUBSpreadView,
+            spreadView.isSpreadShown,
+            !spreadView.scrollView.isDragging,
+            !spreadView.scrollView.isDecelerating
+        else {
+            return .unavailable
+        }
+
+        let direction: EPUBSpreadView.Direction
+        switch target {
+        case .visible:
+            await spreadView.contentDrawn()
+            let image = await spreadView.snapshot()
+            guard paginationView.currentView === spreadView else {
+                return .unavailable
+            }
+            return pageSnapshot(with: image)
+        case .left:
+            direction = .left
+        case .right:
+            direction = .right
+        }
+
+        // A turn that has just been asked for is drawn first: the web view's scroll position is
+        // only known here once it is.
+        _ = await spreadView.webViewSnapshot(of: CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard state == .idle, paginationView.currentView === spreadView else {
+            return .unavailable
+        }
+
+        if spreadView.hasPages(toThe: direction) {
+            let image = await movingPages { [weak self] in
+                guard let self, state == .idle, paginationView.currentView === spreadView else {
+                    return nil
+                }
+                let image = await spreadView.snapshot(turnedToThe: direction)
+                return paginationView.currentView === spreadView ? image : nil
+            }
+            return pageSnapshot(with: image)
+        }
+
+        // The pages are in the next or previous spread, moved to its start or end as when
+        // turning to it.
+        let isRTL = (viewModel.readingProgression == .rtl)
+        let delta = isRTL ? -1 : 1
+        let index: Int
+        let location: PageLocation
+        switch direction {
+        case .left:
+            index = paginationView.currentIndex - delta
+            location = isRTL ? .start : .end
+        case .right:
+            index = paginationView.currentIndex + delta
+            location = isRTL ? .end : .start
+        }
+        guard spreads.indices.contains(index) else {
+            return .none
+        }
+
+        // The spread may still be loading, or fading in.
+        guard (paginationView.loadedViews[index] as? EPUBSpreadView)?.isSpreadShown == true else {
+            return .unavailable
+        }
+
+        let image = await movingPages { [weak self] in
+            guard let self, state == .idle, paginationView.currentView === spreadView else {
+                return nil
+            }
+            return await paginationView.peekView(at: index, location: location) { view in
+                guard let neighbor = view as? EPUBSpreadView else {
+                    return nil
+                }
+                await neighbor.contentDrawn()
+                return await neighbor.snapshot()
+            } whenBack: { view in
+                await (view as? EPUBSpreadView)?.contentDrawn()
+            }
+        }
+        return pageSnapshot(with: image)
+    }
+
+    /// A value which changes when other pages become the visible ones in a paginated
+    /// publication, or when their size changes. An app holding snapshots of the pages beside
+    /// the visible ones can use it to know when to take them again.
+    public var visiblePagesKey: String? {
+        guard
+            !settings.scroll,
+            let paginationView = paginationView,
+            let spreadView = paginationView.currentView as? EPUBSpreadView,
+            spreadView.isSpreadLoaded
+        else {
+            return nil
+        }
+        let offset = spreadView.scrollView.contentOffset
+        let size = spreadView.bounds.size
+        return "\(paginationView.currentIndex) \(Int(offset.x.rounded())) \(Int(offset.y.rounded())) \(Int(size.width))x\(Int(size.height))"
+    }
+
+    /// Draws the picture of a spread over the navigator's background.
+    private func pageSnapshot(with image: UIImage?) -> PageSnapshot {
+        guard let image, let paginationView = paginationView, view.bounds.width > 0, view.bounds.height > 0 else {
+            return .unavailable
+        }
+        let bounds = view.bounds
+        let frame = paginationView.frame
+        let background = view.backgroundColor
+        let pages = UIGraphicsImageRenderer(bounds: bounds).image { context in
+            if let background {
+                background.setFill()
+                context.fill(bounds)
+            }
+            image.draw(in: frame)
+        }
+        return .pages(pages)
+    }
+
+    /// A snapshot which has moved the pages away from the visible ones, until they are back.
+    private var pageSnapshotMove: Task<UIImage?, Never>?
+
+    /// Runs `body`, which moves the pages and puts them back, with the pages out of the user's
+    /// reach and after any other such move.
+    private func movingPages(_ body: @escaping @MainActor () async -> UIImage?) async -> UIImage? {
+        await pagesBackInPlace()
+
+        paginationView?.isUserInteractionEnabled = false
+        let move = Task { @MainActor [weak self] in
+            let image = await body()
+            if let self {
+                pageSnapshotMove = nil
+                paginationView?.isUserInteractionEnabled = (state == .idle)
+            }
+            return image
+        }
+        pageSnapshotMove = move
+        return await move.value
+    }
+
+    /// Waits for the pages to be back in place when a snapshot is moving them.
+    private func pagesBackInPlace() async {
+        while let move = pageSnapshotMove {
+            _ = await move.value
+        }
+    }
+
     public var presentation: VisualNavigatorPresentation {
         VisualNavigatorPresentation(
             readingProgression: settings.readingProgression,
@@ -766,6 +953,8 @@ open class EPUBNavigatorViewController: InputObservableViewController,
     }
 
     public func go(to locator: Locator, options: NavigatorGoOptions) async -> Bool {
+        await pagesBackInPlace()
+
         let locator = publication.normalizeLocator(locator)
 
         guard
@@ -969,6 +1158,8 @@ open class EPUBNavigatorViewController: InputObservableViewController,
     /// Evaluates the given JavaScript on the currently visible HTML resource.
     @discardableResult
     public func evaluateJavaScript(_ script: String) async -> Result<Any, Error> {
+        await pagesBackInPlace()
+
         guard let spreadView = paginationView?.currentView as? EPUBSpreadView else {
             return .failure(EPUBError.spreadNotLoaded)
         }
@@ -1319,3 +1510,4 @@ extension EPUBNavigatorViewController: PaginationViewDelegate {
         spreads[index].positionCount(in: readingOrder, positionsByReadingOrder: positionsByReadingOrder)
     }
 }
+

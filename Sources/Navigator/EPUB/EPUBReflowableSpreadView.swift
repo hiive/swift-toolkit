@@ -170,19 +170,7 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
             return await super.go(to: direction, options: options)
         }
 
-        let factor: CGFloat = {
-            switch direction {
-            case .left:
-                return -1
-            case .right:
-                return 1
-            }
-        }()
-
-        guard scrollView.bounds.width > 0 else { return false }
-        let offsetX = scrollView.bounds.width * factor
-        let targetX = round((scrollView.contentOffset.x + offsetX) / offsetX) * offsetX
-        guard 0 ..< scrollView.contentSize.width ~= targetX else {
+        guard let (offsetX, _) = pageOffset(toThe: direction) else {
             return false
         }
 
@@ -216,6 +204,69 @@ final class EPUBReflowableSpreadView: EPUBSpreadView {
         }
 
         return true
+    }
+
+    /// The distance to scroll to turn the page in the given `direction`, and the horizontal
+    /// offset the scroll view ends at; nil if the spread has no more pages on this side.
+    private func pageOffset(toThe direction: EPUBSpreadView.Direction) -> (offsetX: CGFloat, targetX: CGFloat)? {
+        let factor: CGFloat = {
+            switch direction {
+            case .left:
+                return -1
+            case .right:
+                return 1
+            }
+        }()
+
+        guard scrollView.bounds.width > 0 else { return nil }
+        let offsetX = scrollView.bounds.width * factor
+        let targetX = round((scrollView.contentOffset.x + offsetX) / offsetX) * offsetX
+        guard 0 ..< scrollView.contentSize.width ~= targetX else {
+            return nil
+        }
+        return (offsetX, targetX)
+    }
+
+    override func hasPages(toThe direction: EPUBSpreadView.Direction) -> Bool {
+        !viewModel.scroll && pageOffset(toThe: direction) != nil
+    }
+
+    /// The picture of a page beside the visible one is taken by scrolling to it, as a turn does,
+    /// under a snapshot of the spread view, and back. The page is visible again before the
+    /// pages are reported as changed.
+    override func snapshot(turnedToThe direction: EPUBSpreadView.Direction?) async -> UIImage? {
+        guard let direction else {
+            return await snapshotOfContent()
+        }
+        guard
+            !viewModel.scroll,
+            isSpreadShown,
+            let (offsetX, targetX) = pageOffset(toThe: direction)
+        else {
+            return nil
+        }
+
+        let shownX = scrollView.contentOffset.x
+        let cover = snapshotView(afterScreenUpdates: false)
+        if let cover {
+            cover.frame = bounds
+            addSubview(cover)
+        }
+        await evaluateScript("window.scrollBy({ left: \(offsetX), behavior: 'instant' });")
+
+        var image = await snapshotOfContent()
+        if abs(scrollView.contentOffset.x - targetX) > 0.5 {
+            image = nil
+        }
+
+        let backX = shownX - scrollView.contentOffset.x
+        if backX != 0 {
+            await evaluateScript("window.scrollBy({ left: \(backX), behavior: 'instant' });")
+            // The cover goes once the web view has drawn the visible page again.
+            _ = await webViewSnapshot(of: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        cover?.removeFromSuperview()
+        return image
     }
 
     private struct PendingLocation {

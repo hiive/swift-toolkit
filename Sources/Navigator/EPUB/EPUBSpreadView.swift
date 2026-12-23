@@ -59,6 +59,9 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     private var activityIndicatorStopWorkItem: DispatchWorkItem?
 
     private(set) var isSpreadLoaded = false
+    /// Whether the content is visible: it is hidden until the spread is loaded and moved to its
+    /// location, then faded in.
+    private(set) var isSpreadShown = false
     private var spreadLoadTask: Task<Void, Never>?
 
     required init(
@@ -438,6 +441,8 @@ class EPUBSpreadView: UIView, Loggable, PageView {
         activityIndicatorStopWorkItem?.cancel()
         UIView.animate(withDuration: animatedLoad ? 0.3 : 0, animations: {
             self.scrollView.alpha = 1
+        }, completion: { _ in
+            self.isSpreadShown = true
         })
     }
 
@@ -500,6 +505,85 @@ class EPUBSpreadView: UIView, Loggable, PageView {
     func go(to direction: Direction, options: NavigatorGoOptions) async -> Bool {
         // The default implementation of a spread view considers that its content is entirely visible on screen.
         false
+    }
+
+    // MARK: - Snapshots
+
+    /// Whether the spread has more of its content to show on the given side, so that a turn in
+    /// this `direction` stays in the spread.
+    func hasPages(toThe direction: Direction) -> Bool {
+        // The default implementation of a spread view considers that its content is entirely visible on screen.
+        false
+    }
+
+    /// Takes a picture of the spread as it is displayed or, with a `direction`, as a turn in this
+    /// direction inside the spread would display it. The spread is left as it was.
+    func snapshot(turnedToThe direction: Direction? = nil) async -> UIImage? {
+        guard direction == nil else {
+            return nil
+        }
+        return await snapshotOfContent()
+    }
+
+    /// Takes a picture of the spread view with its web content as it is displayed, once the web
+    /// view has drawn any pending change.
+    func snapshotOfContent() async -> UIImage? {
+        guard isSpreadShown, window != nil, bounds.width > 0, bounds.height > 0 else {
+            return nil
+        }
+        guard let content = await webViewSnapshot(of: nil) else {
+            return nil
+        }
+        let frame = webView.frame
+        return UIGraphicsImageRenderer(bounds: bounds).image { _ in
+            content.draw(in: frame)
+        }
+    }
+
+    /// Waits for the web view to draw what it shows now. A web view which was just scrolled into
+    /// view, as a spread of the pagination view is, is blank at first: it learns of the part of it
+    /// that is visible after the current run loop turn, and paints it in its next frames. So this
+    /// waits for the next run loop turn, then for two animation frames of the page. Gives up after
+    /// a second.
+    func contentDrawn() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async {
+                continuation.resume()
+            }
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var isResumed = false
+            let resume = {
+                guard !isResumed else { return }
+                isResumed = true
+                continuation.resume()
+            }
+            webView.callAsyncJavaScript(
+                "await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));",
+                arguments: [:],
+                in: nil,
+                in: .page
+            ) { _ in
+                resume()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                resume()
+            }
+        }
+    }
+
+    /// Takes a picture of a part of the web view, or of the whole of it, after its pending changes
+    /// are drawn.
+    func webViewSnapshot(of rect: CGRect?) async -> UIImage? {
+        let configuration = WKSnapshotConfiguration()
+        if let rect {
+            configuration.rect = rect
+        }
+        return await withCheckedContinuation { continuation in
+            webView.takeSnapshot(with: configuration) { image, _ in
+                continuation.resume(returning: image)
+            }
+        }
     }
 
     func findFirstVisibleElementLocator() async -> Locator? {

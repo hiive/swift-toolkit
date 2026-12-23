@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file. Take a look
 
 ## [Unreleased]
 
+### Added
+
+#### Navigator
+
+* `EPUBNavigatorViewController.snapshot(of:)` returns a picture of the pages visible now, or of those the navigator would show after `goLeft()` or `goRight()`, without changing the current location. Apps can use it to draw their own page turn, such as a page curl following the finger. `visiblePagesKey` changes whenever other pages are shown or their layout changes, to tell when such pictures are stale.
+
 ### Fixed
 
 #### Navigator

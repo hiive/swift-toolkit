@@ -46,7 +46,12 @@ final class OPFParser: Loggable {
     /// Encryption information, indexed by resource HREF.
     private let encryptions: [RelativeURL: Encryption]
 
-    init(baseURL: RelativeURL, data: Data, displayOptionsData: Data? = nil, encryptions: [RelativeURL: Encryption]) throws {
+    /// Whether spine items marked `linear="no"` are in the reading order too, where the spine has them, as readers
+    /// that show every item of the spine in its order do; otherwise they are resources only
+    private let nonLinearInReadingOrder: Bool
+
+    init(baseURL: RelativeURL, data: Data, displayOptionsData: Data? = nil, encryptions: [RelativeURL: Encryption], nonLinearInReadingOrder: Bool = false) throws {
+        self.nonLinearInReadingOrder = nonLinearInReadingOrder
         self.baseURL = baseURL
         document = try ReadiumFuzi.XMLDocument(data: data)
         document.defineNamespace(.opf)
@@ -55,7 +60,7 @@ final class OPFParser: Loggable {
         self.encryptions = encryptions
     }
 
-    convenience init(container: Container, opfHREF: RelativeURL, encryptions: [RelativeURL: Encryption] = [:]) async throws {
+    convenience init(container: Container, opfHREF: RelativeURL, encryptions: [RelativeURL: Encryption] = [:], nonLinearInReadingOrder: Bool = false) async throws {
         guard let data = try? await container.readData(at: opfHREF) else {
             throw EPUBParserError.missingFile(path: opfHREF.string)
         }
@@ -74,7 +79,8 @@ final class OPFParser: Loggable {
                     return nil
                 }
             }(),
-            encryptions: encryptions
+            encryptions: encryptions,
+            nonLinearInReadingOrder: nonLinearInReadingOrder
         )
     }
 
@@ -241,8 +247,8 @@ final class OPFParser: Loggable {
             guard
                 let idref = spineItem.attr("idref"),
                 let index = items.firstIndex(where: { $0.id == idref }),
-                // Only linear items are added to the readingOrder.
-                spineItem.attr("linear")?.lowercased() != "no"
+                // Only linear items are added to the readingOrder, unless asked otherwise.
+                nonLinearInReadingOrder || spineItem.attr("linear")?.lowercased() != "no"
             else {
                 continue
             }

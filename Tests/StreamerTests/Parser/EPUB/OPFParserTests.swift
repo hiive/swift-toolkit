@@ -67,6 +67,18 @@ class OPFParserTests: XCTestCase {
         ])
     }
 
+    func testParseLinksWithNonLinearItemsInTheReadingOrder() throws {
+        let parts = try OPFParser(
+            baseURL: XCTUnwrap(RelativeURL(path: "EPUB/content.opf")),
+            data: fixtures.data(at: "links.opf"),
+            encryptions: [:],
+            nonLinearInReadingOrder: true
+        ).parsePublication()
+
+        XCTAssertEqual(parts.readingOrder.map(\.href), ["titlepage.xhtml", "EPUB/chapter01.xhtml", "EPUB/chapter02.xhtml"])
+        XCTAssertFalse(parts.resources.map(\.href).contains("EPUB/chapter02.xhtml"))
+    }
+
     func testParseLinksFromSpine() throws {
         let sut = try parseManifest("links-spine", at: "EPUB/content.opf").manifest
 

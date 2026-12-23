@@ -10,17 +10,19 @@ import ReadiumShared
 final class EPUBManifestParser {
     private let container: Container
     private let encryptions: [RelativeURL: Encryption]
+    private let nonLinearInReadingOrder: Bool
 
-    init(container: Container, encryptions: [RelativeURL: Encryption]) {
+    init(container: Container, encryptions: [RelativeURL: Encryption], nonLinearInReadingOrder: Bool = false) {
         self.container = container
         self.encryptions = encryptions
+        self.nonLinearInReadingOrder = nonLinearInReadingOrder
     }
 
     func parseManifest() async throws -> Manifest {
         let opfHREF = try await EPUBContainerParser(container: container).parseOPFHREF()
 
         // Extracts metadata and links from the OPF.
-        let opfPackage = try await OPFParser(container: container, opfHREF: opfHREF, encryptions: encryptions).parsePublication()
+        let opfPackage = try await OPFParser(container: container, opfHREF: opfHREF, encryptions: encryptions, nonLinearInReadingOrder: nonLinearInReadingOrder).parsePublication()
         let links = opfPackage.readingOrder + opfPackage.resources
 
         var manifest = await Manifest(

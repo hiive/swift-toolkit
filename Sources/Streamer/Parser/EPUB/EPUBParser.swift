@@ -30,10 +30,14 @@ extension EPUBParser: Loggable {}
 /// files and builds a `Publication` instance out of it.
 public final class EPUBParser: PublicationParser {
     private let reflowablePositionsStrategy: EPUBPositionsService.ReflowableStrategy
+    private let nonLinearInReadingOrder: Bool
 
     /// - Parameter reflowablePositionsStrategy: Strategy used to calculate the number of positions in a reflowable resource.
-    public init(reflowablePositionsStrategy: EPUBPositionsService.ReflowableStrategy = .recommended) {
+    /// - Parameter nonLinearInReadingOrder: Whether spine items marked `linear="no"`, as a cover page often is, are in
+    ///   the reading order too, in the order of the spine, as readers that show every item of the spine have them.
+    public init(reflowablePositionsStrategy: EPUBPositionsService.ReflowableStrategy = .recommended, nonLinearInReadingOrder: Bool = false) {
         self.reflowablePositionsStrategy = reflowablePositionsStrategy
+        self.nonLinearInReadingOrder = nonLinearInReadingOrder
     }
 
     public func parse(
@@ -55,7 +59,8 @@ public final class EPUBParser: PublicationParser {
 
             let manifest = try await EPUBManifestParser(
                 container: asset.container,
-                encryptions: encryptions
+                encryptions: encryptions,
+                nonLinearInReadingOrder: nonLinearInReadingOrder
             ).parseManifest()
 
             let deobfuscator = EPUBDeobfuscator(publicationId: manifest.metadata.identifier ?? "", encryptions: encryptions)

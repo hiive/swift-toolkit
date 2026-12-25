@@ -87,6 +87,11 @@ protocol EditingActionsControllerDelegate: AnyObject {
     func editingActionsDidPreventCopy(_ editingActions: EditingActionsController)
     func editingActions(_ editingActions: EditingActionsController, shouldShowMenuForSelection selection: Selection) -> Bool
     func editingActions(_ editingActions: EditingActionsController, canPerformAction action: EditingAction, for selection: Selection) -> Bool
+    func editingActions(_ editingActions: EditingActionsController, canPerformActionBeforeSelection action: EditingAction) -> Bool
+}
+
+extension EditingActionsControllerDelegate {
+    func editingActions(_ editingActions: EditingActionsController, canPerformActionBeforeSelection action: EditingAction) -> Bool { true }
 }
 
 /// Handles the authorization and check of editing actions.
@@ -149,13 +154,14 @@ final class EditingActionsController {
     /// `selectionchange` event is debounced (~50 ms) and posted over the
     /// WKWebView message bridge, so on a double-tap (single-word) selection the
     /// edit menu can be built *before* `selection` is populated. During that
-    /// window the action is shown unconditionally — preserving the double-tap
-    /// fix — and the host app's menu suppression (`shouldShowMenuForSelection`)
-    /// and per-action gating (`canPerformAction(_:for:)`) take effect once the
+    /// window the action is shown unless the host app says otherwise
+    /// (`canPerformActionBeforeSelection`) — preserving the double-tap fix —
+    /// and the host app's menu suppression (`shouldShowMenuForSelection`) and
+    /// per-action gating (`canPerformAction(_:for:)`) take effect once the
     /// selection is known.
     func shouldShowCustomAction(_ action: EditingAction) -> Bool {
         guard action.isCustom else { return false }
-        guard selection != nil else { return true }
+        guard selection != nil else { return delegate?.editingActions(self, canPerformActionBeforeSelection: action) ?? true }
         return canPerformAction(action)
     }
 

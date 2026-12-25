@@ -843,6 +843,10 @@ extension PDFNavigatorViewController: EditingActionsControllerDelegate {
     func editingActions(_ editingActions: EditingActionsController, canPerformAction action: EditingAction, for selection: Selection) -> Bool {
         delegate?.navigator(self, canPerformAction: action, for: selection) ?? true
     }
+
+    func editingActions(_ editingActions: EditingActionsController, canPerformActionBeforeSelection action: EditingAction) -> Bool {
+        delegate?.navigator(self, canPerformActionBeforeSelection: action) ?? true
+    }
 }
 
 extension PDFNavigatorViewController: UIGestureRecognizerDelegate {

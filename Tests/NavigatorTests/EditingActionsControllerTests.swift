@@ -36,6 +36,13 @@ struct EditingActionsControllerTests {
         func editingActions(_ editingActions: EditingActionsController, canPerformAction action: EditingAction, for selection: Selection) -> Bool {
             !disabledActions.contains(action)
         }
+
+        /// Actions the host app hides while the selection is not known yet
+        var hiddenBeforeSelection: Set<EditingAction> = []
+
+        func editingActions(_ editingActions: EditingActionsController, canPerformActionBeforeSelection action: EditingAction) -> Bool {
+            !hiddenBeforeSelection.contains(action)
+        }
     }
 
     private let highlight = EditingAction(title: "Highlight", action: Selector(("highlight:")))
@@ -93,6 +100,18 @@ struct EditingActionsControllerTests {
         // selection pipeline delivered the selection.
 
         #expect(controller.shouldShowCustomAction(highlight))
+    }
+
+    /// An app that knows what is selected by its own means (as whether the
+    /// words chosen are a highlight already) hides an action that does not
+    /// apply, even before the selection reaches the navigator.
+    @Test("custom action hidden by the host during the async-selection window")
+    func hiddenDuringAsyncSelectionWindow() {
+        let delegate = FakeDelegate()
+        delegate.hiddenBeforeSelection = [highlight]
+        let controller = makeController(delegate)
+
+        #expect(!controller.shouldShowCustomAction(highlight))
     }
 
     /// Baseline check on the pre-existing native gating: `canPerformAction`

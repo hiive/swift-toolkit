@@ -50,6 +50,11 @@ public struct Selection {
     ///         }
     ///     }
     func navigator(_ navigator: SelectableNavigator, canPerformAction action: EditingAction, for selection: Selection) -> Bool
+
+    /// Returns whether the given custom `action` should be shown in an edit menu built before the selection reaches
+    /// the navigator (it is delivered asynchronously from the web view). An app that knows what is selected by its own
+    /// means can hide actions that do not apply to it; by default every custom action is shown.
+    func navigator(_ navigator: SelectableNavigator, canPerformActionBeforeSelection action: EditingAction) -> Bool
 }
 
 public extension SelectableNavigatorDelegate {
@@ -58,6 +63,10 @@ public extension SelectableNavigatorDelegate {
     }
 
     func navigator(_ navigator: SelectableNavigator, canPerformAction action: EditingAction, for selection: Selection) -> Bool {
+        true
+    }
+
+    func navigator(_ navigator: SelectableNavigator, canPerformActionBeforeSelection action: EditingAction) -> Bool {
         true
     }
 }
